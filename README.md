@@ -44,7 +44,7 @@ swappable persona (Claude out of the box).
 
 ## Build your own story (the main event)
 
-The five built-in stories (a WelloGuard homepage redesign, a Stripe webhook
+The five built-in stories (a Welo Guard homepage redesign, a Stripe webhook
 refactor, a checkout-latency incident, a flaky test, a SQL migration) are
 **ready-to-run examples and references** — but the real value is customizing to
 your customer. Working with your Claude Code, the `/build-slack-demo` skill:

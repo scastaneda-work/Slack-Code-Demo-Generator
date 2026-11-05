@@ -174,7 +174,7 @@ before writing. Slack mrkdwn bold is `*single asterisks*`.
 
 ## Step 5 — Author the seed script (bot-spoofed)
 
-Copy `channels/seed_welloguard_redesign.py` → `channels/seed_<slug>.py` and adapt:
+Copy `channels/seed_welo_guard_redesign.py` → `channels/seed_<slug>.py` and adapt:
 - Set `CHANNEL_NAME`, the `CAST` (names + roles; add an `email_stem` per person
   ONLY if the SE opted into roster invites in Step 2.4 — otherwise omit it), and
   `MESSAGES` — a short believable origin thread that plants the flaw and ENDS with

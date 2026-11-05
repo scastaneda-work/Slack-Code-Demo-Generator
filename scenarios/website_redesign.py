@@ -1,12 +1,12 @@
-"""Scenario: WelloGuard homepage redesign (welloguard/marketing-site).
+"""Scenario: Welo Guard homepage redesign (welo-guard/marketing-site).
 
 The DEFAULT Slack Code demo, and the one that shows the hero HTML artifact the
 way Slack's launch videos do: the Preview tab is a REAL rendered landing page,
 not a diagram about the change. Asking Claude to fix it (or /patch) re-renders
 the SAME Preview tab so you watch the page change in place — no copy/paste/refresh.
 
-Backstory (seeded by channels/seed_welloguard_redesign.py): design + eng +
-product have been iterating on a homepage redesign in #welloguard-redesign. The
+Backstory (seeded by channels/seed_welo_guard_redesign.py): design + eng +
+product have been iterating on a homepage redesign in #welo-guard-redesign. The
 new hero section looks great but ships a real accessibility flaw — the primary
 CTA is white text on the amber hero (~1.9:1 contrast, below WCAG AA 4.5:1), which
 is unreadable for low-vision users. The team agrees to ship the redesign, so
@@ -24,10 +24,10 @@ from __future__ import annotations
 
 # --- Identity / context-bar facts --------------------------------------------
 SLUG = "website_redesign"
-REPO = "welloguard/marketing-site"
-REPO_URL = "https://github.com/welloguard/marketing-site"
+REPO = "welo-guard/marketing-site"
+REPO_URL = "https://github.com/welo-guard/marketing-site"
 BRANCH_PREFIX = "feat/"
-PR_URL = "https://github.com/welloguard/marketing-site/pull/128"
+PR_URL = "https://github.com/welo-guard/marketing-site/pull/128"
 
 # The check this scenario runs → /check-contrast + the context-bar pass item.
 CHECK_LABEL = "contrast"
@@ -44,7 +44,7 @@ ARTIFACTS = {"diff", "preview", "dashboard"}
 ROUTE_PRIORITY = 90
 ROUTE_KEYWORDS = (
     "homepage", "home page", "landing page", "redesign", "hero section",
-    "marketing site", "welloguard", "the site", "web page redesign",
+    "marketing site", "welo guard", "welo-guard", "the site", "web page redesign",
 )
 
 # The artifact filename shown in the Code tab's diff banner. This scenario SEEDS
@@ -55,7 +55,7 @@ SEED_FILENAME = "index.html"
 
 
 def seed_filename() -> str:
-    """Filename for the seeded live artifact (the WelloGuard homepage)."""
+    """Filename for the seeded live artifact (the Welo Guard homepage)."""
     return SEED_FILENAME
 
 # Brand palette — shared by the page and the diff/check so the numbers agree.
@@ -77,10 +77,10 @@ def base_diff() -> str:
         "@@ -18,9 +18,14 @@\n"
         "   <section class=\"hero\">\n"
         "-    <h1>Security that keeps up.</h1>\n"
-        "-    <p>Welcome to WelloGuard.</p>\n"
+        "-    <p>Welcome to Welo Guard.</p>\n"
         "-    <a class=\"btn\" href=\"/signup\">Learn more</a>\n"
         "+    <h1>Stop threats before they reach your team.</h1>\n"
-        "+    <p>WelloGuard watches every endpoint, so you don't have to.</p>\n"
+        "+    <p>Welo Guard watches every endpoint, so you don't have to.</p>\n"
         "+    <a class=\"btn btn--cta\" href=\"/signup\">Get started free</a>\n"
         "   </section>\n"
         "diff --git a/src/styles.css b/src/styles.css\n"
@@ -119,7 +119,7 @@ def patch_diff() -> str:
 # --- Preview tab: the REAL landing page (self-contained HTML) ----------------
 # ONE self-contained document: a single inline <style> block, zero external
 # assets/fonts/JS (the html view renders one string with no network). This is the
-# actual WelloGuard homepage — sticky nav, hero with the CTA, a 3-card feature
+# actual Welo Guard homepage — sticky nav, hero with the CTA, a 3-card feature
 # row, a testimonial, a footer. preview_html(False) ships the low-contrast CTA
 # (white on amber); preview_html(True) darkens the CTA label — a VISIBLE change
 # to the same page after the patch.
@@ -161,8 +161,8 @@ _FAQ_Q = [
     ("How fast can we deploy across the org?",
      "Most teams are fully rolled out in an afternoon — there are no agents to install "
      "or babysit."),
-    ("Does WelloGuard work with our existing tools?",
-     "Yes. WelloGuard integrates with the identity, SIEM, and ticketing tools you "
+    ("Does Welo Guard work with our existing tools?",
+     "Yes. Welo Guard integrates with the identity, SIEM, and ticketing tools you "
      "already run, so alerts land where your team already works."),
     ("What happens when a threat is detected?",
      "Threats are contained automatically in seconds, and your team gets a single "
@@ -214,7 +214,7 @@ def faq_diff() -> str:
         "+      <p>Most teams are fully rolled out in an afternoon \u2014 no agents to babysit.</p>\n"
         "+    </details>\n"
         "+    <details>\n"
-        "+      <summary>Does WelloGuard work with our existing tools?</summary>\n"
+        "+      <summary>Does Welo Guard work with our existing tools?</summary>\n"
         "+      <p>Yes \u2014 identity, SIEM, and ticketing tools you already run.</p>\n"
         "+    </details>\n"
         "   <footer>\n"
@@ -234,7 +234,7 @@ def faq_diff() -> str:
 
 
 def preview_html(patched: bool = False, *, faq: bool = False) -> str:
-    """The Preview tab: the WelloGuard homepage. ``patched`` darkens the CTA label
+    """The Preview tab: the Welo Guard homepage. ``patched`` darkens the CTA label
     (the contrast fix) — the one visible change between the flawed and fixed page.
     ``faq`` (keyword-only, opt-in) adds the pre-baked expandable FAQ accordion just
     above the footer; it composes with ``patched`` (the marketer's edit doesn't
@@ -245,15 +245,15 @@ def preview_html(patched: bool = False, *, faq: bool = False) -> str:
     return (
         "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-        f"<title>WelloGuard</title><style>{style}</style></head><body>"
+        f"<title>Welo Guard</title><style>{style}</style></head><body>"
         # nav
-        "<nav><div class=\"brand\">Wello<span>Guard</span></div>"
+        "<nav><div class=\"brand\">Welo <span>Guard</span></div>"
         "<div class=\"links\"><a href=\"#\">Product</a><a href=\"#\">Pricing</a>"
         "<a href=\"#\">Docs</a><a href=\"#\">Sign in</a></div></nav>"
         # hero (the redesigned section — with the CTA under test)
         "<section class=\"hero\">"
         "<h1>Stop threats before they reach your team.</h1>"
-        "<p>WelloGuard watches every endpoint, so you don't have to.</p>"
+        "<p>Welo Guard watches every endpoint, so you don't have to.</p>"
         "<a class=\"btn--cta\" href=\"/signup\">Get started free</a>"
         "</section>"
         # feature cards
@@ -267,12 +267,12 @@ def preview_html(patched: bool = False, *, faq: bool = False) -> str:
         "</section>"
         # testimonial
         "<section class=\"quote\"><blockquote>“We caught an intrusion the same morning "
-        "we rolled WelloGuard out. It paid for itself on day one.”</blockquote>"
+        "we rolled Welo Guard out. It paid for itself on day one.”</blockquote>"
         "<cite>— Priya Anand, Head of Security, Northwind</cite></section>"
         # FAQ accordion (only when faq=True — the marketer's instant edit)
         f"{faq_section}"
         # footer
-        "<footer><div>© 2026 WelloGuard, Inc.</div>"
+        "<footer><div>© 2026 Welo Guard, Inc.</div>"
         "<div>Privacy · Terms · Status</div></footer>"
         "</body></html>"
     )
@@ -322,11 +322,11 @@ def dashboard_blocks() -> list[dict]:
         for (label, before, after, delta) in DASHBOARD_ROWS
     )
     return [
-        {"type": "header", "text": {"type": "plain_text", "text": "WelloGuard homepage — conversion (old vs new)"}},
+        {"type": "header", "text": {"type": "plain_text", "text": "Welo Guard homepage — conversion (old vs new)"}},
         {"type": "divider"},
         {"type": "section", "text": {"type": "mrkdwn", "text": rows}},
         {"type": "context", "elements": [
-            {"type": "mrkdwn", "text": "Last 14 days · `welloguard/marketing-site` · scoped to channel members"},
+            {"type": "mrkdwn", "text": "Last 14 days · `welo-guard/marketing-site` · scoped to channel members"},
         ]},
     ]
 
@@ -342,7 +342,7 @@ def recap_canvas() -> str:
         "without a war room or a launch meeting.",
 
         "## 2 · What shipped",
-        f"Redesigned the WelloGuard homepage hero + CTA in {REPO}. Draft PR: {PR_URL}.",
+        f"Redesigned the Welo Guard homepage hero + CTA in {REPO}. Draft PR: {PR_URL}.",
 
         "## 3 · Caught before customers",
         "An accessibility check flagged the new CTA at *1.9:1* contrast (white on amber) — below "

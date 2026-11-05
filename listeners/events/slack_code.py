@@ -1131,7 +1131,7 @@ def recognize_code_action(text: str) -> str | None:
 
 
 # The pre-baked "Jennifer edit": a marketer asks, in natural language, for an
-# expandable FAQ accordion on the WelloGuard page, and we serve a canned CSS-only
+# expandable FAQ accordion on the Welo Guard page, and we serve a canned CSS-only
 # diff + updated Preview INSTANTLY (no LLM turn — see run_faq_edit). Matched by
 # NEAR-EXACT phrase, NOT the loose substring style of recognize_code_action: the
 # pre-baked file corresponds to ONE specific ask, so a stray "faq" mention (or a
@@ -1464,7 +1464,7 @@ async def _run_session_body(
     # scripted diff/preview + running a prose-only agent call. Two kinds qualify:
     #   • freeform (is_seeded False): builds from scratch (snake game).
     #   • a seeded scenario WITH a preview page (website_redesign): seeds the
-    #     WelloGuard page as turn-0, then edits it live.
+    #     Welo Guard page as turn-0, then edits it live.
     # A non-previewable seeded scenario (billing_webhook: diff+dashboard, multi-
     # file backend refactor — no single HTML artifact) keeps the scripted path.
     _arts = getattr(scenario, "ARTIFACTS", {"diff", "preview", "dashboard"})
