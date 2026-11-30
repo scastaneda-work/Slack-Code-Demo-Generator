@@ -110,42 +110,16 @@ you specifically want the real tab.
 3. The **pull request view pilot enabled** for your app and workspace by
    Slack — like the Slack Code beta itself, this doesn't turn on by itself.
 
-**Two built-in demos already have a real backing repo + draft PR ready to go**
-— `website_redesign` and `checkout_incident` each declare a `REAL_PR_URL`
-pointing at a real, public, already-open draft PR that matches their scripted
-story almost line for line:
-
-| Scenario | Backing repo | Draft PR |
-|---|---|---|
-| `website_redesign` | [`scastaneda-work/welo-guard-marketing-site`](https://github.com/scastaneda-work/welo-guard-marketing-site) | [#1](https://github.com/scastaneda-work/welo-guard-marketing-site/pull/1) — outcome-led hero + stronger CTA |
-| `checkout_incident` | [`scastaneda-work/checkout-service`](https://github.com/scastaneda-work/checkout-service) | [#1](https://github.com/scastaneda-work/checkout-service/pull/1) — retry-storm rollback → backoff/jitter/circuit-breaker fix |
-
-**Turning it on (to use one of those, or any `REAL_PR_URL` a scenario
-declares):**
-```bash
-SLACK_CODE_REAL_PR=1 ./run.sh
-```
-Then say "open a pr" (or run `/create-pr`) in that scenario's code channel —
-`run_open_pr` reads the active scenario's own `REAL_PR_URL`, no extra env var
-needed.
-
-**Using your own repo/PR instead** (a custom story, or overriding a built-in
-one): set `SLACK_CODE_REAL_PR_URL` to your own already-open PR — it takes
-priority over any scenario's `REAL_PR_URL`:
+**Turning it on:**
 ```bash
 SLACK_CODE_REAL_PR=1 SLACK_CODE_REAL_PR_URL=https://github.com/<owner>/<repo>/pull/<N> ./run.sh
 ```
-To add a backing repo for a scenario you wrote, add a `REAL_PR_URL = "https://github.com/..."`
-constant to its module (see `website_redesign.py` / `checkout_incident.py` for
-the pattern) — purely additive, no contract change, and every other scenario
-is unaffected.
-
-If any part of the setup above isn't in place yet, the bot **automatically
-falls back** to the normal simulated PR experience (a fake-but-plausible
-draft-PR message and the channel's own PR-status indicator) — nothing breaks,
-nothing needs a code change either way. Leave `SLACK_CODE_REAL_PR` unset (or
-`=0`) to always use the simulated path, which is the default and needs none
-of the above.
+Then say "open a pr" (or run `/create-pr`) in a code channel. If any part of
+the setup above isn't in place yet, the bot **automatically falls back** to
+the normal simulated PR experience (a fake-but-plausible draft-PR message and
+the channel's own PR-status indicator) — nothing breaks, nothing needs a code
+change either way. Leave `SLACK_CODE_REAL_PR` unset (or `=0`) to always use the
+simulated path, which is the default and needs none of the above.
 
 ## Requirements
 

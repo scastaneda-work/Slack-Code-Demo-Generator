@@ -30,14 +30,6 @@ REPO_URL = "https://github.com/acme/example-service"
 BRANCH_PREFIX = "feat/"
 PR_URL = "https://github.com/acme/example-service/pull/1"
 
-# OPTIONAL — a REAL, already-open GitHub draft PR this story matches (same
-# branch of work, roughly). Used by run_open_pr's real pull_request-view path
-# (SLACK_CODE_REAL_PR=1) when no SLACK_CODE_REAL_PR_URL env override is set.
-# Leave unset/"" (the default — no attribute at all is also fine) to opt this
-# scenario out of the real path entirely; it then always uses the simulated
-# PR experience. See README "Connect your own GitHub".
-# REAL_PR_URL = "https://github.com/<owner>/<repo>/pull/<N>"
-
 # The check the /check-<CHECK_LABEL> command runs and the context-bar pass item.
 CHECK_LABEL = "quality"
 
