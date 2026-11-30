@@ -96,6 +96,50 @@ Present the menu and recommend based on the story. The SE can override.
 `ARTIFACTS` in the scenario = the subset you include (always contains `"diff"`).
 Let the story drive the default; confirm with the SE.
 
+## Step 3.5 — Optional: a real GitHub Pull Request tab
+
+Mention this once, after the artifact menu, as an opt-in — most SEs should
+skip it:
+
+> *"One more option, entirely optional: Slack can give this story's pull
+> request its own real, live tab — status, checks, and comments pulled
+> straight from GitHub — instead of (or alongside) the simulated PR
+> experience you already get for free. This needs real prework outside this
+> tool, done on your own GitHub account, before it'll work:*
+> *1. Create a real GitHub repo for this story and open an actual (draft)
+> pull request on it — matching your scenario's story is a nice touch, but
+> not required.*
+> *2. Get Slack's GitHub App installed on that repo's GitHub org.*
+> *3. Get the pull_request view pilot enabled for your Slack app — ask your
+> Slack partner contact.*
+> *None of that happens automatically, and none of it is required — the
+> simulated PR experience (a context-bar PR chip + a native draft→open→
+> blocked→merged status) works today with zero GitHub and is the default.
+> Want to wire this scenario to a real PR, or skip it?"*
+
+- **Skip (the default; most SEs should pick this)** — do nothing further
+  here. The scenario's `PR_URL` (fictional) still drives the simulated
+  experience as usual.
+- **Yes, and I already have the repo + draft PR open** — ask for its URL
+  (`https://github.com/<owner>/<repo>/pull/<N>`) and add it as the
+  scenario's `REAL_PR_URL` constant in Step 4 (see below). Tell them this
+  only takes effect when they launch with `SLACK_CODE_REAL_PR=1` (Step 9) —
+  it's additive, the scenario still works simulated-only if that flag is
+  off, or if the pilot/App aren't ready yet (automatic fallback, nothing
+  breaks).
+- **Yes, but I haven't built the repo/PR yet** — still add `REAL_PR_URL` in
+  Step 4, but as a placeholder (commented out, with a one-line note of what
+  to fill in and where). Tell them explicitly: this demo stays
+  simulated-only until they come back and fill it in themselves — you are
+  not going to create a GitHub repo or PR for them.
+
+Never create, push to, or open a PR against a GitHub repo on the SE's
+behalf — this tool has no GitHub credentials of its own, and the prework
+(repo, PR, GitHub App install, pilot enablement) is explicitly the SE's own,
+outside this tool, same as the top-level README's "Connect your own GitHub"
+section. Your job here is only to wire the `REAL_PR_URL` constant into their
+scenario file once they tell you it exists (or will exist).
+
 ## Before you write anything: private or shared?
 
 If the demo is for a real customer, ask whether it should stay on their machine
@@ -120,6 +164,10 @@ contract (duck-typed, enforced by `qa.py --self-test`):
 
 Required always: `SLUG` (== module name), `REPO`, `REPO_URL`, `BRANCH_PREFIX`,
 `PR_URL`, `CHECK_LABEL`, `ARTIFACTS` (set, contains `"diff"`), `ROUTE_KEYWORDS`.
+
+Optional: `REAL_PR_URL` — only if the SE opted into Step 3.5's real GitHub PR
+tab. A real `https://github.com/<owner>/<repo>/pull/<N>` they already have
+open, or omitted/commented-out if they haven't built it yet. Never invent one.
 
 Required for a scripted (seeded) scenario:
 - `base_diff() -> str` (starts `"diff --git"`) — author the flaw here.
@@ -259,3 +307,12 @@ Then @-mention the bot in the seeded thread with the trigger phrase. Remind them
 Slack Code needs the beta enabled for their app; without it, the bot degrades to
 a normal thread reply. For a Tag-only demo, launch without `SLACK_CODE_ENABLED`
 and @-mention the bot in a normal channel thread (Tag follow-ups must @-mention).
+
+If this scenario got a `REAL_PR_URL` in Step 3.5, remind the SE that it's
+inert until they add `SLACK_CODE_REAL_PR=1` to the launch command (and that
+the demo works fine simulated-only without it) — see README "Connect your
+own GitHub" for the GitHub App + pilot prerequisites:
+
+```bash
+SLACK_CODE_REAL_PR=1 SLACK_CODE_ENABLED=1 ./run.sh
+```

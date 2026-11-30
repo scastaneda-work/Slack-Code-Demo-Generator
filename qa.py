@@ -2586,7 +2586,43 @@ def _run_self_test() -> int:
     if not open_pr_real_ok:
         fail += 1
 
-    for _ch in (_ch_sim, _ch_real_fallback, _ch_real_ok):
+    # --- run_open_pr: real_pr on with NO env override (cfg.real_pr_url=""),
+    # but the ACTIVE SCENARIO declares its own REAL_PR_URL (the optional,
+    # duck-typed "Connect your own GitHub" attribute — see _template.py) →
+    # that scenario url is used. No shared scenario ships one by default, so
+    # this monkeypatches website_redesign for the duration of the test only.
+    from scenarios import load_scenario as _load_sc_pr
+    _wgrs = _load_sc_pr("website_redesign")
+    _prior_real_pr_url = getattr(_wgrs, "REAL_PR_URL", None)  # None = attribute didn't exist
+    _wgrs.REAL_PR_URL = "https://github.com/acme/demo-fixture/pull/7"
+    try:
+        _ch_real_scenario = "C0OPENPR_REAL_SCENARIO"
+        _sc_eng.clear_session_stopped(_ch_real_scenario)
+        _sc_eng.set_channel_scenario(_ch_real_scenario, "website_redesign")
+        cfg_real_scenario = load_slack_code_config()
+        cfg_real_scenario.real_pr = True
+        cfg_real_scenario.real_pr_url = ""
+        real_scenario_client = _OpenPRClient(view_response={"ok": True})
+        _asyncio_pr.run(run_open_pr(real_scenario_client, _log, cfg_real_scenario, _ch_real_scenario))
+        real_scenario_methods = [m for m, _ in real_scenario_client.api_calls]
+        open_pr_real_scenario_ok = (
+            real_scenario_methods.count("agents.conversations.setView") == 1
+            and next(
+                p for m, p in real_scenario_client.api_calls if m == "agents.conversations.setView"
+            ).get("pr_url") == _wgrs.REAL_PR_URL
+            and not any("Opened a draft pull request" in t for t in real_scenario_client.posts)
+        )
+    finally:
+        if _prior_real_pr_url is None:
+            del _wgrs.REAL_PR_URL
+        else:
+            _wgrs.REAL_PR_URL = _prior_real_pr_url
+    print(f"[{'PASS' if open_pr_real_scenario_ok else 'FAIL'}] "
+          f"slack_code.run_open_pr/real-url-falls-back-to-scenario-REAL_PR_URL")
+    if not open_pr_real_scenario_ok:
+        fail += 1
+
+    for _ch in (_ch_sim, _ch_real_fallback, _ch_real_ok, _ch_real_scenario):
         _sc_eng.clear_session_stopped(_ch)
 
     # ---- Private checks (qa_local/, git-ignored) --------------------------------

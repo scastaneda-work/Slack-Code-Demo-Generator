@@ -110,16 +110,29 @@ you specifically want the real tab.
 3. The **pull request view pilot enabled** for your app and workspace by
    Slack — like the Slack Code beta itself, this doesn't turn on by itself.
 
-**Turning it on:**
+**Turning it on — two ways to point at your PR:**
 ```bash
+# One-off / any scenario: pass the PR url explicitly.
 SLACK_CODE_REAL_PR=1 SLACK_CODE_REAL_PR_URL=https://github.com/<owner>/<repo>/pull/<N> ./run.sh
+
+# Or, if a scenario already has its own REAL_PR_URL wired in (the
+# /build-slack-demo interview offers this as a step when you're building a
+# custom story — see its "Connect your own GitHub" prompt), just:
+SLACK_CODE_REAL_PR=1 ./run.sh
 ```
-Then say "open a pr" (or run `/create-pr`) in a code channel. If any part of
-the setup above isn't in place yet, the bot **automatically falls back** to
-the normal simulated PR experience (a fake-but-plausible draft-PR message and
-the channel's own PR-status indicator) — nothing breaks, nothing needs a code
-change either way. Leave `SLACK_CODE_REAL_PR` unset (or `=0`) to always use the
-simulated path, which is the default and needs none of the above.
+Then say "open a pr" (or run `/create-pr`) in that scenario's code channel. If
+any part of the setup above isn't in place yet, the bot **automatically falls
+back** to the normal simulated PR experience (a fake-but-plausible draft-PR
+message and the channel's own PR-status indicator) — nothing breaks, nothing
+needs a code change either way. Leave `SLACK_CODE_REAL_PR` unset (or `=0`) to
+always use the simulated path, which is the default and needs none of the
+above.
+
+To wire a `REAL_PR_URL` into a scenario yourself (outside the
+`/build-slack-demo` interview), add a `REAL_PR_URL = "https://github.com/..."`
+constant to its module — see `scenarios/_template.py` for the exact comment
+block. It's a purely optional, duck-typed attribute: a scenario that omits it
+behaves exactly as before.
 
 ## Requirements
 
