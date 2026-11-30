@@ -1,19 +1,19 @@
-name     = "WelloGuard homepage redesign"
-customer = "WelloGuard"
+name     = "Welo Guard homepage redesign"
+customer = "Welo Guard"
 summary  = "The default story: a homepage redesign whose CTA fails WCAG contrast; the contrast check catches it and the patch re-renders the live Preview."
 surfaces  = ["slack_code"]
 scenarios = ["website_redesign"]
 trigger   = "implement the homepage redesign"
-channels  = ["welloguard-redesign"]
+channels  = ["welo-guard-redesign"]
 example   = true
-files = ["channels/seed_welloguard_redesign.py"]
+files = ["channels/seed_welo_guard_redesign.py"]
 
 [[actions]]
 id    = "post-backstory"
 step  = "Set the scene"
 label = "Post backstory"
-note  = "Posts the design, engineering and product thread to #welloguard-redesign."
-run   = ["channels/seed_welloguard_redesign.py", "--create"]
+note  = "Posts the design, engineering and product thread to #welo-guard-redesign."
+run   = ["channels/seed_welo_guard_redesign.py", "--create"]
 options = [
   { flag = "--invite", label = "Also invite the cast" },
 ]

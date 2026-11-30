@@ -6,12 +6,12 @@ no per-persona tokens needed. Ends with an @-mention that trips the Slack Code
 intent gate and routes to website_redesign.
 
 This is the REFERENCE the build-slack-demo skill mimics when it generates a seed
-script for your own customer. WelloGuard + the cast are fictional samples —
+script for your own customer. Welo Guard + the cast are fictional samples —
 swap them for your story.
 
 Usage (from repo root, after SETUP.md):
-    .venv/bin/python channels/seed_welloguard_redesign.py --create
-    .venv/bin/python channels/seed_welloguard_redesign.py --channel C0XXXXXXXX
+    .venv/bin/python channels/seed_welo_guard_redesign.py --create
+    .venv/bin/python channels/seed_welo_guard_redesign.py --channel C0XXXXXXXX
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ ROOT = next(p for p in Path(__file__).resolve().parents if (p / "config.py").is_
 sys.path.insert(0, str(ROOT))
 from config import app_client, load_tokens  # noqa: E402
 
-CHANNEL_NAME = "welloguard-redesign"
+CHANNEL_NAME = "welo-guard-redesign"
 # Sample org number; only used to build best-effort persona-invite emails below.
 ORG_NUM = os.environ.get("SLACK_DEMO_ORG_NUM", "7018")
 
@@ -58,7 +58,7 @@ MESSAGES = [
     ("Cindy Chen", None,
      "Good catch — worth a quick check. Either way we want it live today.", False),
     ("Lauren Bailey", None,
-     "Agreed. <@BOT> implement the homepage redesign on welloguard/marketing-site — "
+     "Agreed. <@BOT> implement the homepage redesign on welo-guard/marketing-site — "
      "ship before noon, and flag anything off with the CTA contrast.", False),
 ]
 

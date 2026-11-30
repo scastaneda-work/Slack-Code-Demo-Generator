@@ -54,10 +54,64 @@ CONTEXT_BAR_ICONS = frozenset(
 # View-tab types (agents.conversations.setView).
 VIEW_TYPES = frozenset({"diff", "html", "block_kit", "canvas"})
 
+# The "pull request" view type gives a GitHub PR its own tab: Slack reads the
+# PR's diff/status/checks/conversation LIVE from github.com using each viewer's
+# own connected GitHub account. We store only pr_url/view_key/name — never the
+# PR's content — and this type is NOT included in VIEW_TYPES/MAX_VIEWS because
+# it has its own separate cap (MAX_PR_VIEWS) and never carries content/blocks.
+# Off by default here (SLACK_CODE_REAL_PR=0) — see SlackCodeConfig.real_pr:
+# this template is meant to be forked by any SE, most of whom have no GitHub
+# org with Slack's GitHub App installed. See README "Connect your own GitHub"
+# before turning this on.
+PR_VIEW_TYPE = "pull_request"
+ALL_VIEW_TYPES = VIEW_TYPES | {PR_VIEW_TYPE}
+
 # The channel's view array (agent_session_views) holds AT MOST 5 view tabs across
 # all types (html/diff/block_kit/canvas). setView is an upsert on view_key, so
 # re-publishing an existing tab is free; only NET-NEW keys count toward the cap.
 MAX_VIEWS = 5
+
+# Pull request views have their OWN limit, separate from MAX_VIEWS (per the
+# beta pull-request-lifecycle doc). Informational until live-probed.
+MAX_PR_VIEWS = 10
+
+# setView(type="pull_request") / setProperties(pr_status=...) errors that mean
+# "the real PR path isn't available right now" rather than "you called it
+# wrong" — a caller should fall back to the simulated (pr_status-only) arc on
+# any of these, never raise. github_not_connected: the view is saved but
+# Slack's GitHub App isn't installed/approved for the repo yet (the beta's own
+# recommended recovery is to also publish/keep a diff, which our fallback
+# already does). invalid_view_type: the pull_request pilot isn't enabled for
+# this app/workspace yet. unsupported_pr_host / invalid_pr_url: pr_url wasn't a
+# real https://github.com/... URL (we also pre-validate these locally so most
+# never reach Slack).
+PR_SOFT_FAIL_ERRORS = frozenset(
+    {"github_not_connected", "invalid_view_type", "unsupported_pr_host", "invalid_pr_url"}
+)
+
+# Channel-level PR status (agents.conversations.setProperties
+# code_channel.pr_status). Exact lowercase values only — "Open" or a value with
+# surrounding whitespace is rejected (invalid_pr_status) and nothing is saved.
+# "" clears the status (no pull request applies right now).
+PR_STATUSES = frozenset({"draft", "open", "blocked", "merged", "closed", ""})
+
+
+def valid_pr_url(url: str | None) -> bool:
+    """True if `url` is a real https://github.com/... URL — the only host a
+    pull_request view's pr_url may point at. Checked locally (not just left to
+    Slack) so a bad config fails fast with a clear local error instead of a
+    round-trip 400. Public (no leading underscore) because a caller deciding
+    WHETHER to attempt the real-PR path (e.g. "is SLACK_CODE_REAL_PR_URL even
+    a usable github.com URL?") needs this before calling set_view, not just
+    after it rejects a bad one."""
+    if not url:
+        return False
+    try:
+        from urllib.parse import urlparse
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return parsed.scheme == "https" and parsed.hostname == "github.com"
 
 # Runtime slash-command rules (agents.conversations.setCommands). Names carry NO
 # leading slash, are 1-31 chars, unique within our set, and must not collide with
@@ -250,6 +304,7 @@ async def set_properties(
     context_bar_items: list[dict[str, Any]] | None = None,
     summary_message: dict[str, str] | None = None,
     agent_resource: dict[str, Any] | None = None,
+    pr_status: str | None = None,
 ) -> SlackCodeResult:
     """Set code-channel properties (agents.conversations.setProperties).
 
@@ -261,9 +316,20 @@ async def set_properties(
         not only at archive.
       - agent_resource    → top-level agent_resource ({url, resource_type, title,
         provider}) for a session centered on an external (non-git) resource.
+      - pr_status         → code_channel.pr_status, ONE value for the whole
+        channel (draft/open/blocked/merged/closed, or "" to clear). Validated
+        locally against PR_STATUSES — Slack rejects anything else (including
+        a value with different casing or whitespace) with invalid_pr_status
+        and saves NOTHING in the call, so we never send a bad value. This is
+        the native PR-state signal: it works with zero GitHub (a simulated
+        demo arc can drive it) and is also what a real pull_request view's
+        rolled-up status should report when there's more than one PR.
     Only the blocks you pass are sent. `code_channel` fields are merged into one
-    object so a single call can set the bar and the summary together.
+    object so a single call can set the bar, the summary, and the PR status
+    together.
     """
+    if pr_status is not None and pr_status not in PR_STATUSES:
+        return SlackCodeResult(ok=False, error="invalid_pr_status")
     params: dict[str, Any] = {"channel_id": channel_id}
     code_channel: dict[str, Any] = {}
     if context_bar_items is not None:
@@ -271,6 +337,8 @@ async def set_properties(
         code_channel["context_bar_items"] = clean
     if summary_message is not None:
         code_channel["summary_message"] = _clean_summary_message(summary_message)
+    if pr_status is not None:
+        code_channel["pr_status"] = pr_status
     if code_channel:
         params["code_channel"] = code_channel
     if agent_resource is not None:
@@ -278,6 +346,14 @@ async def set_properties(
     if len(params) == 1:  # nothing to set
         return SlackCodeResult(ok=False, error="set_properties called with no property blocks")
     return await _call(client, "agents.conversations.setProperties", **params)
+
+
+async def set_pr_status(client: AsyncWebClient, channel_id: str, status: str) -> SlackCodeResult:
+    """Set the channel's rolled-up PR status alone. Thin wrapper over
+    set_properties, mirroring set_context_bar below — the common case of
+    moving the PR state (draft→open→blocked→merged/closed) without also
+    resending the context bar."""
+    return await set_properties(client, channel_id, pr_status=status)
 
 
 async def set_context_bar(client: AsyncWebClient, channel_id: str, items: list[dict[str, Any]]) -> SlackCodeResult:
@@ -339,31 +415,56 @@ async def set_view(
     head_branch: str | None = None,
     canvas_id: str | None = None,
     access_level: str | None = None,
+    pr_url: str | None = None,
 ) -> SlackCodeResult:
-    """Create/update a view tab (diff/html/block_kit/canvas). Upsert by view_key
-    (diff views are keyed implicitly, so view_key is optional there).
+    """Create/update a view tab (diff/html/block_kit/canvas/pull_request). Upsert
+    by view_key (diff views are keyed implicitly, so view_key is optional there).
 
     `name` is the view tab's display label (the `name` field of the
-    agent_session_views entry). Non-diff tabs (html/block_kit/canvas) should
-    always pass one so the tab shows a readable label rather than a blank/derived
-    one; diff tabs can omit it (Slack labels the code tab itself).
+    agent_session_views entry). Non-diff tabs (html/block_kit/canvas/
+    pull_request) should always pass one so the tab shows a readable label
+    rather than a blank/derived one; diff tabs can omit it (Slack labels the
+    code tab itself).
 
     Per-type payload (CONFIRMED live via the in-channel probe, since the beta's
-    per-method reference is confidential):
-      - diff:      content (unified-diff string) + base_branch/head_branch
-      - html:      content (a self-contained HTML string) + name
-      - block_kit: `blocks` — a real JSON ARRAY, NOT a json.dumps'd string + name
-      - canvas:    `canvas_id` of an ALREADY-CREATED canvas + name. A canvas view
-                   does NOT take inline content — you first create the canvas via
-                   canvases.create (or create_canvas() below), then attach it here
-                   by id. (Every inline-content variant — document_content object,
-                   flat string, json string — returns missing_required_arg because
-                   the missing arg is canvas_id.) Optional access_level="comment"
-                   keeps the agent sole author while users comment.
+    per-method reference is confidential, EXCEPT pull_request which comes from
+    the (unreleased) pull-request-lifecycle doc, not a live probe):
+      - diff:         content (unified-diff string) + base_branch/head_branch
+      - html:         content (a self-contained HTML string) + name
+      - block_kit:    `blocks` — a real JSON ARRAY, NOT a json.dumps'd string + name
+      - canvas:       `canvas_id` of an ALREADY-CREATED canvas + name. A canvas view
+                      does NOT take inline content — you first create the canvas via
+                      canvases.create (or create_canvas() below), then attach it here
+                      by id. (Every inline-content variant — document_content object,
+                      flat string, json string — returns missing_required_arg because
+                      the missing arg is canvas_id.) Optional access_level="comment"
+                      keeps the agent sole author while users comment.
+      - pull_request: pr_url (a real https://github.com/... URL) + view_key +
+                      name (the PR's title). NEVER content/blocks/base_branch/
+                      head_branch — Slack reads the PR's diff/status/checks/
+                      conversation live from github.com per-viewer; we store
+                      only pr_url/view_key/name. Requires Slack's GitHub App
+                      installed on the owning org and the pull_request pilot
+                      enabled for this app/workspace — until then this returns
+                      invalid_view_type; a repo without the App installed
+                      returns github_not_connected (saved, but not loadable
+                      yet). A non-github.com or non-https pr_url is rejected
+                      LOCALLY (never reaches Slack) as invalid_pr_url — see
+                      PR_SOFT_FAIL_ERRORS for the full set of "fall back to the
+                      simulated arc" errors a caller should treat as soft.
     """
-    if view_type not in VIEW_TYPES:
+    if view_type not in ALL_VIEW_TYPES:
         return SlackCodeResult(ok=False, error=f"invalid view_type {view_type!r}")
-    params: dict[str, Any] = {"channel_id": channel_id, "type": view_type}
+    if view_type == PR_VIEW_TYPE:
+        if not valid_pr_url(pr_url):
+            return SlackCodeResult(ok=False, error="invalid_pr_url")
+        params: dict[str, Any] = {"channel_id": channel_id, "type": view_type, "pr_url": pr_url}
+        if view_key:
+            params["view_key"] = view_key
+        if name:
+            params["name"] = name
+        return await _call(client, "agents.conversations.setView", **params)
+    params = {"channel_id": channel_id, "type": view_type}
     if view_key:
         params["view_key"] = view_key
     if name:
@@ -1192,6 +1293,25 @@ class SlackCodeConfig:
     fake_repo_url: str = "https://github.com/acme/billing-service"
     fake_branch_prefix: str = "feat/"
     fake_pr_url: str = "https://github.com/acme/billing-service/pull/482"
+    # Native PR-status chrome (code_channel.pr_status), driven through the
+    # check→patch→merge arc with ZERO GitHub needed — this is the "simulated"
+    # PR experience, ON BY DEFAULT for every SE who forks this template. One
+    # switch (SLACK_CODE_PR_STATUS) to turn it off if a live probe shows
+    # pr_status itself is pilot-gated/rejected; everything else in the demo
+    # degrades gracefully either way.
+    pr_status_enabled: bool = True
+    # The REAL pull_request view — OFF by default (this is a template most SEs
+    # fork with no GitHub org of their own). When on, a real GitHub PR's own
+    # tab replaces the simulated chrome for a channel (falling back to the
+    # simulated arc on any PR_SOFT_FAIL_ERRORS). Needs a real, already-open PR
+    # under a GitHub org with Slack's GitHub App installed, and the
+    # pull_request pilot enabled for this app/workspace — the bot never calls
+    # the GitHub API itself; it only points setView at a PR you've already
+    # opened. See README "Connect your own GitHub" before turning this on.
+    # real_pr_url overrides the active scenario's (fictional, acme/...)
+    # PR_URL when set.
+    real_pr: bool = False
+    real_pr_url: str = ""
 
 
 def _truthy(v: str | None) -> bool:
@@ -1217,10 +1337,16 @@ def load_slack_code_config() -> SlackCodeConfig:
         ("fake_repo_url", "SLACK_CODE_FAKE_REPO_URL"),
         ("fake_branch_prefix", "SLACK_CODE_FAKE_BRANCH_PREFIX"),
         ("fake_pr_url", "SLACK_CODE_FAKE_PR_URL"),
+        ("real_pr_url", "SLACK_CODE_REAL_PR_URL"),
     ]:
         val = os.environ.get(envvar)
         if val:
             setattr(cfg, attr, val)
+    # Booleans need _truthy, not a bare non-empty check.
+    _pr_status_env = os.environ.get("SLACK_CODE_PR_STATUS")
+    if _pr_status_env is not None:
+        cfg.pr_status_enabled = _truthy(_pr_status_env)
+    cfg.real_pr = _truthy(os.environ.get("SLACK_CODE_REAL_PR"))
     return cfg
 
 

@@ -5,18 +5,24 @@ code channel via `agents.conversations.setCommands`. Invocations arrive as norma
 slash-command requests (Socket Mode routes them automatically — no request URL
 needed).
 
-Two groups:
+Three groups:
   - Scenario-artifact commands — `/check-<label>`, `/patch`, `/show-metrics`,
     `/make-recap` — drive the check→patch→re-check loop and the dashboard/recap
     tabs. They delegate to the shared action helpers in
     ``listeners.events.slack_code`` so they behave identically to the in-channel
     mention keywords ("run a check", "generate a patched version", …).
-  - Legacy chrome commands — `/create-pr`, `/run-tests`, `/summarize` — canned
-    in-voice replies.
+  - `/create-pr` — delegates to ``slack_code.run_open_pr``: a simulated canned
+    "opened a draft PR" reply by default, or (with ``SLACK_CODE_REAL_PR=1`` +
+    a configured real GitHub PR) the REAL ``pull_request`` view, falling back
+    to the canned reply on any soft failure (pilot not enabled, GitHub App not
+    installed, …). See ``run_open_pr``'s docstring, and README "Connect your
+    own GitHub" for enabling the real path.
+  - Legacy chrome commands — `/run-tests`, `/summarize` — canned in-voice
+    replies.
 
-All artifacts are FAKE (no real repo/CI) — demo props. Everything only matters
-when the Slack Code beta is enabled; the commands simply never get surfaced
-otherwise.
+Most artifacts are FAKE (no real repo/CI) — demo props. Everything only
+matters when the Slack Code beta is enabled; the commands simply never get
+surfaced otherwise.
 """
 from __future__ import annotations
 
@@ -66,11 +72,7 @@ async def handle_make_recap(ack: AsyncAck, command: dict, client: AsyncWebClient
 async def handle_create_pr(ack: AsyncAck, command: dict, client: AsyncWebClient, logger: Logger):
     await ack()
     channel_id = command.get("channel_id", "")
-    await _post(
-        client, channel_id,
-        f":github: Opened a draft pull request for this branch: {_CFG.fake_pr_url}\n"
-        f"I'll keep the context bar updated as CI runs. Ask me to revise anything before you merge.",
-    )
+    await slack_code.run_open_pr(client, logger, _CFG, channel_id)
 
 
 async def handle_run_tests(ack: AsyncAck, command: dict, client: AsyncWebClient, logger: Logger):

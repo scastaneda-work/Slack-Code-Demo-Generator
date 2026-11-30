@@ -44,7 +44,7 @@ swappable persona (Claude out of the box).
 
 ## Build your own story (the main event)
 
-The five built-in stories (a WelloGuard homepage redesign, a Stripe webhook
+The five built-in stories (a Welo Guard homepage redesign, a Stripe webhook
 refactor, a checkout-latency incident, a flaky test, a SQL migration) are
 **ready-to-run examples and references** — but the real value is customizing to
 your customer. Working with your Claude Code, the `/build-slack-demo` skill:
@@ -81,13 +81,58 @@ your customer. Working with your Claude Code, the `/build-slack-demo` skill:
 
 ## Security & scope
 
-- **No real integrations.** Artifacts are props; no repo, GitHub, or CI is touched.
+- **No real integrations by default.** Artifacts are props; no repo, GitHub, or
+  CI is touched, unless you opt in to "Connect your own GitHub" below.
 - **Your credentials stay local.** `tokens.json` (gitignored, chmod 600) holds
   your app's bot/app tokens. By default the model runs through *your* `claude`
   CLI login — no API keys live in this repo. (The persona the agent *presents* as
   is separate from the model driving it.)
 - **Ships with no live-org data.** The example stories use fictional companies
   and people; you supply your own org's IDs in `tokens.json`.
+
+## Connect your own GitHub (optional — the real Pull Request tab)
+
+Slack's Code Channels can give a GitHub pull request its **own tab**, showing
+its live diff, status, checks, and conversation — read straight from
+github.com using each viewer's own connected GitHub account. This is a
+**separate, newer Slack beta** from Slack Code itself and needs its own setup;
+everything in this repo works with zero GitHub, so skip this section unless
+you specifically want the real tab.
+
+**What it needs (all one-time, outside this repo):**
+1. A real GitHub repo you (or your org) control, with an actual pull request
+   already opened on it — this repo never calls the GitHub API, so you open
+   the PR yourself, ahead of the demo.
+2. **Slack's GitHub App** installed on the GitHub org that owns that repo.
+   Without it, Slack can't load the PR and the tab falls back automatically
+   (see below) — ask your Slack partner contact how to install it for your
+   workspace.
+3. The **pull request view pilot enabled** for your app and workspace by
+   Slack — like the Slack Code beta itself, this doesn't turn on by itself.
+
+**Turning it on — two ways to point at your PR:**
+```bash
+# One-off / any scenario: pass the PR url explicitly.
+SLACK_CODE_REAL_PR=1 SLACK_CODE_REAL_PR_URL=https://github.com/<owner>/<repo>/pull/<N> ./run.sh
+
+# Or, if a scenario already has its own REAL_PR_URL wired in (the
+# /build-slack-demo interview offers this as a step when you're building a
+# custom story — see its "Connect your own GitHub" prompt), just:
+SLACK_CODE_REAL_PR=1 ./run.sh
+```
+Then say "open a pr" (or run `/create-pr`) in that scenario's code channel. If
+any part of the setup above isn't in place yet, the bot **automatically falls
+back** to the normal simulated PR experience (a fake-but-plausible draft-PR
+message and the channel's own PR-status indicator) — nothing breaks, nothing
+needs a code change either way. Leave `SLACK_CODE_REAL_PR` unset (or `=0`) to
+always use the simulated path, which is the default and needs none of the
+above.
+
+To wire a `REAL_PR_URL` into a scenario yourself (outside the
+`/build-slack-demo` interview), add a `REAL_PR_URL = "https://github.com/..."`
+constant to its module — see `scenarios/_template.py` for the exact comment
+block. It's a purely optional, duck-typed attribute: a scenario that omits it
+behaves exactly as before.
 
 ## Requirements
 

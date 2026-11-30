@@ -30,7 +30,7 @@ demos/custom/acme-checkout-redesign/
 - The bot finds the stories in `scenarios/` and `scenarios_tag/` by slug, like the
   shared ones, so slugs must be unique across both places.
 - A seed script finds the repo root by looking up for `config.py` (copy the one
-  in `channels/seed_welloguard_redesign.py`), not by going up one folder.
+  in `channels/seed_welo_guard_redesign.py`), not by going up one folder.
 
 ## Fields
 
