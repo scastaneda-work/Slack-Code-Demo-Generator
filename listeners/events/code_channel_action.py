@@ -38,7 +38,7 @@ _CFG = slackcode.load_slack_code_config()
 # Context-bar item `key` → scripted action name. The keys we publish on the
 # interactive bar map to the same helpers as the slash commands / mention words.
 _KEY_TO_ACTION = {
-    "create-pr": None,       # handled as a canned message elsewhere; no scripted helper
+    "create-pr": "open_pr", # run_open_pr — real pull_request view if SLACK_CODE_REAL_PR, else simulated
     "run-tests": None,
     "check": "check",
     "patch": "patch",
@@ -173,11 +173,11 @@ async def _dispatch_key(client: AsyncWebClient, logger: Logger, channel_id: str,
         await run_code_action(client, logger, _CFG, channel_id, scripted)
         return
 
+    # (create-pr moved to _KEY_TO_ACTION above — it now has a scripted helper, run_open_pr.)
     canned = {
         "run-tests": (":test_tube: Ran the test suite:\n• `unit` — *142 passed*\n"
                       "• `integration` — *38 passed*\n• `lint` — *clean*\n"
                       ":large_green_circle: All green."),
-        "create-pr": (f":hierarchy: Opened a draft PR for this branch — {_CFG.fake_pr_url}"),
     }.get(str(key))
     if canned:
         try:

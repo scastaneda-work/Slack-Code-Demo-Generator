@@ -484,10 +484,13 @@ def _run_self_test() -> int:
     scen_chips_ok = (
         _repo == "acme/checkout-service"
         and _pr.endswith("/pull/914")
-        and _pr_label(_pr) == "PR #914 (draft)"
+        # Pull-request-views migration: the chip no longer hardcodes "(draft)" —
+        # that state now lives in pr_status, not the label (see
+        # slack_code._pr_label's updated docstring).
+        and _pr_label(_pr) == "PR #914"
         and _branch_prefix(_cfg_bar, _ci) == "hotfix/"
         and _ci_by_key["repo"]["label"] == "acme/checkout-service"
-        and _ci_by_key["pr"]["label"] == "PR #914 (draft)"
+        and _ci_by_key["pr"]["label"] == "PR #914"
         # _branch_for reconstructs from channel name using the scenario prefix:
         and _branch_for(_cfg_bar, "claude-roll-back-the-retry-storm", _ci).startswith("hotfix/")
     )
@@ -2370,6 +2373,221 @@ def _run_self_test() -> int:
           f"(events={_beat_events})")
     if not beat_order_ok:
         fail += 1
+
+    # =========================================================================
+    # Pull request views migration (Code Channels "pull request views"):
+    # set_view(type=pull_request), set_properties(pr_status=...), the
+    # simulated pr_status arc, and run_open_pr's real/fallback paths.
+    # =========================================================================
+    import asyncio as _asyncio_pr
+    from agent import slackcode as _sc_eng
+    from agent.slackcode import set_properties as _set_properties, set_view as _set_view
+
+    class _CapturePR:
+        """Same shape as _CaptureCall above: records every api_call(method,
+        json=...), returns a canned ok/error response per test."""
+
+        def __init__(self, response: dict | None = None):
+            self.calls: list[tuple[str, dict | None]] = []
+            self._resp = response or {"ok": True}
+
+        async def api_call(self, method, *, json=None, **k):
+            self.calls.append((method, json))
+            return self._resp
+
+    # --- set_view(type="pull_request") sends ONLY pr_url/view_key/name — never
+    # content/blocks/base_branch/head_branch (Slack reads the PR live; we store
+    # nothing about its content).
+    cap_pr1 = _CapturePR()
+    _asyncio_pr.run(_set_view(
+        cap_pr1, "C0", view_type="pull_request",
+        pr_url="https://github.com/acme/billing-service/pull/482",
+        view_key="acme/billing-service#482", name="PR #482",
+    ))
+    pr_shape_ok = (
+        len(cap_pr1.calls) == 1
+        and cap_pr1.calls[0][0] == "agents.conversations.setView"
+        and cap_pr1.calls[0][1].get("type") == "pull_request"
+        and cap_pr1.calls[0][1].get("pr_url") == "https://github.com/acme/billing-service/pull/482"
+        and cap_pr1.calls[0][1].get("view_key") == "acme/billing-service#482"
+        and cap_pr1.calls[0][1].get("name") == "PR #482"
+        and "content" not in cap_pr1.calls[0][1] and "blocks" not in cap_pr1.calls[0][1]
+        and "base_branch" not in cap_pr1.calls[0][1] and "head_branch" not in cap_pr1.calls[0][1]
+    )
+    print(f"[{'PASS' if pr_shape_ok else 'FAIL'}] slackcode.set_view/pull_request-sends-only-pr_url")
+    if not pr_shape_ok:
+        fail += 1
+
+    # --- pr_url host validation is LOCAL — a bad URL never reaches Slack.
+    cap_pr2 = _CapturePR()
+    r_bad_host = _asyncio_pr.run(_set_view(
+        cap_pr2, "C0", view_type="pull_request",
+        pr_url="https://gitlab.com/acme/billing-service/-/merge_requests/482",
+        view_key="x", name="x",
+    ))
+    cap_pr3 = _CapturePR()
+    r_bad_scheme = _asyncio_pr.run(_set_view(
+        cap_pr3, "C0", view_type="pull_request",
+        pr_url="http://github.com/acme/billing-service/pull/482",
+        view_key="x", name="x",
+    ))
+    cap_pr4 = _CapturePR()
+    r_no_url = _asyncio_pr.run(_set_view(cap_pr4, "C0", view_type="pull_request", view_key="x", name="x"))
+    pr_url_validation_ok = (
+        not r_bad_host.ok and r_bad_host.error == "invalid_pr_url" and cap_pr2.calls == []
+        and not r_bad_scheme.ok and r_bad_scheme.error == "invalid_pr_url" and cap_pr3.calls == []
+        and not r_no_url.ok and r_no_url.error == "invalid_pr_url" and cap_pr4.calls == []
+    )
+    print(f"[{'PASS' if pr_url_validation_ok else 'FAIL'}] slackcode.set_view/pull_request-pr_url-validated-locally "
+          f"(bad_host={r_bad_host.error}, bad_scheme={r_bad_scheme.error}, no_url={r_no_url.error})")
+    if not pr_url_validation_ok:
+        fail += 1
+
+    # --- set_properties(pr_status=...) — valid values pass through, "" clears,
+    # an invalid value is rejected LOCALLY (invalid_pr_status, never sent).
+    cap_pr5 = _CapturePR()
+    _asyncio_pr.run(_set_properties(cap_pr5, "C0", pr_status="draft"))
+    cap_pr6 = _CapturePR()
+    _asyncio_pr.run(_set_properties(cap_pr6, "C0", pr_status=""))
+    cap_pr7 = _CapturePR()
+    r_bad_status = _asyncio_pr.run(_set_properties(cap_pr7, "C0", pr_status="Open"))
+    pr_status_ok = (
+        cap_pr5.calls and cap_pr5.calls[0][1].get("code_channel", {}).get("pr_status") == "draft"
+        and cap_pr6.calls and cap_pr6.calls[0][1].get("code_channel", {}).get("pr_status") == ""
+        and not r_bad_status.ok and r_bad_status.error == "invalid_pr_status" and cap_pr7.calls == []
+    )
+    print(f"[{'PASS' if pr_status_ok else 'FAIL'}] slackcode.set_properties/pr_status-validated "
+          f"(bad_status_error={r_bad_status.error})")
+    if not pr_status_ok:
+        fail += 1
+
+    # --- views_from tolerates the pull-request-lifecycle doc's envelope key
+    # (already confirmed live as THE real key, per views_from's own docstring).
+    from agent.slackcode import SlackCodeResult as _SCR, views_from as _vf
+    views_from_ok = (
+        _vf(_SCR(ok=True, data={"session_views": [{"view_id": "v1"}]})) == [{"view_id": "v1"}]
+        and _vf(_SCR(ok=True, data={"agent_session_views": [{"view_id": "v2"}]})) == [{"view_id": "v2"}]
+        and _vf(_SCR(ok=False, data={"session_views": [{"view_id": "v3"}]})) == []
+    )
+    print(f"[{'PASS' if views_from_ok else 'FAIL'}] slackcode.views_from/tolerates-session_views-envelope")
+    if not views_from_ok:
+        fail += 1
+
+    # --- The simulated pr_status arc: _pr_status_for_phase + _has_pr.
+    from listeners.events.slack_code import _has_pr, _pr_status_for_phase
+    from scenarios import load_scenario as _load_sc_pr
+
+    phase_map_ok = (
+        _pr_status_for_phase("open") == ""
+        and _pr_status_for_phase("working") == "draft"
+        and _pr_status_for_phase("checking") == "blocked"
+        and _pr_status_for_phase("passed") == "open"
+        and _pr_status_for_phase("some-unknown-phase") == "open"  # matches _build_context_bar's own fallback
+    )
+    has_pr_ok = (
+        _has_pr(_load_sc_pr("billing_webhook")) is True
+        and _has_pr(_load_sc_pr("freeform")) is False  # freeform's PR_URL == "" — must NOT get a pr_status
+    )
+    print(f"[{'PASS' if phase_map_ok and has_pr_ok else 'FAIL'}] "
+          f"slack_code._pr_status_for_phase+_has_pr/simulated-arc-and-freeform-excluded")
+    if not (phase_map_ok and has_pr_ok):
+        fail += 1
+
+    # --- recognize_code_action: "open a pr" maps to open_pr with no collision
+    # against patch/check/metrics/recap.
+    from listeners.events.slack_code import recognize_code_action as _rca
+    open_pr_intent_ok = (
+        _rca("can you open a pr for this") == "open_pr"
+        and _rca("open the pull request please") == "open_pr"
+        and _rca("put up a pr") == "open_pr"
+        and _rca("run a check") == "check"       # unrelated intents still resolve as before
+        and _rca("generate a patched version") == "patch"
+        and _rca("make a recap") == "recap"
+    )
+    print(f"[{'PASS' if open_pr_intent_ok else 'FAIL'}] slack_code.recognize_code_action/open_pr-no-collision")
+    if not open_pr_intent_ok:
+        fail += 1
+
+    # --- run_open_pr: default (real_pr off) posts the simulated canned message
+    # and sets pr_status="open" — no setView(pull_request) attempted.
+    from listeners.events.slack_code import run_open_pr
+
+    class _OpenPRClient:
+        def __init__(self, view_response: dict | None = None):
+            self.api_calls: list[tuple[str, dict | None]] = []
+            self.posts: list[str] = []
+            self._view_resp = view_response or {"ok": True}
+
+        async def api_call(self, method, *, json=None, **k):
+            self.api_calls.append((method, json))
+            if method == "agents.conversations.setView":
+                return self._view_resp
+            return {"ok": True}
+
+        async def chat_postMessage(self, *, channel, markdown_text, **k):
+            self.posts.append(markdown_text)
+            return {"ok": True, "ts": "1.1"}
+
+    _ch_sim = "C0OPENPR_SIM"
+    _sc_eng.clear_session_stopped(_ch_sim)
+    cfg_sim = load_slack_code_config()
+    cfg_sim.real_pr = False
+    sim_client = _OpenPRClient()
+    _asyncio_pr.run(run_open_pr(sim_client, _log, cfg_sim, _ch_sim))
+    sim_methods = [m for m, _ in sim_client.api_calls]
+    open_pr_sim_ok = (
+        "agents.conversations.setView" not in sim_methods  # never attempted the real PR view
+        and any(p.get("code_channel", {}).get("pr_status") == "open"
+                for m, p in sim_client.api_calls if m == "agents.conversations.setProperties")
+        and any("Opened a draft pull request" in t for t in sim_client.posts)
+    )
+    print(f"[{'PASS' if open_pr_sim_ok else 'FAIL'}] slack_code.run_open_pr/simulated-default-sets-pr_status-open")
+    if not open_pr_sim_ok:
+        fail += 1
+
+    # --- run_open_pr: real_pr on, but the PR view soft-fails (github_not_connected)
+    # → falls back to the SAME simulated canned message, sets pr_status="open",
+    # and the failure is audited — never raises, never leaves the channel bare.
+    _ch_real_fallback = "C0OPENPR_FALLBACK"
+    _sc_eng.clear_session_stopped(_ch_real_fallback)
+    cfg_real = load_slack_code_config()
+    cfg_real.real_pr = True
+    cfg_real.real_pr_url = "https://github.com/scastaneda-work/demo-repo/pull/7"
+    fallback_client = _OpenPRClient(view_response={"ok": False, "error": "github_not_connected"})
+    _asyncio_pr.run(run_open_pr(fallback_client, _log, cfg_real, _ch_real_fallback))
+    fallback_methods = [m for m, _ in fallback_client.api_calls]
+    open_pr_fallback_ok = (
+        "agents.conversations.setView" in fallback_methods  # DID attempt the real path first
+        and any(p.get("code_channel", {}).get("pr_status") == "open"
+                for m, p in fallback_client.api_calls if m == "agents.conversations.setProperties")
+        and any("Opened a draft pull request" in t for t in fallback_client.posts)  # same simulated line
+    )
+    print(f"[{'PASS' if open_pr_fallback_ok else 'FAIL'}] "
+          f"slack_code.run_open_pr/real-github_not_connected-falls-back-to-simulated")
+    if not open_pr_fallback_ok:
+        fail += 1
+
+    # --- run_open_pr: real_pr on, a VALID real PR url, setView succeeds → the
+    # real pull_request view is attached and the canned simulated message is
+    # NOT posted (no double "opened a PR" in the demo).
+    _ch_real_ok = "C0OPENPR_REAL"
+    _sc_eng.clear_session_stopped(_ch_real_ok)
+    real_ok_client = _OpenPRClient(view_response={"ok": True})
+    _asyncio_pr.run(run_open_pr(real_ok_client, _log, cfg_real, _ch_real_ok))
+    real_ok_methods = [m for m, _ in real_ok_client.api_calls]
+    open_pr_real_ok = (
+        real_ok_methods.count("agents.conversations.setView") == 1
+        and next(
+            p for m, p in real_ok_client.api_calls if m == "agents.conversations.setView"
+        ).get("pr_url") == cfg_real.real_pr_url
+        and not any("Opened a draft pull request" in t for t in real_ok_client.posts)
+    )
+    print(f"[{'PASS' if open_pr_real_ok else 'FAIL'}] slack_code.run_open_pr/real-url-attaches-pull_request-view")
+    if not open_pr_real_ok:
+        fail += 1
+
+    for _ch in (_ch_sim, _ch_real_fallback, _ch_real_ok):
+        _sc_eng.clear_session_stopped(_ch)
 
     # ---- Private checks (qa_local/, git-ignored) --------------------------------
     # Checks for demos that stay on this machine (a customer's story) live beside

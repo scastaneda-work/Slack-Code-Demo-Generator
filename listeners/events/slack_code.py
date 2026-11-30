@@ -85,11 +85,76 @@ def _repo_facts(cfg: slackcode.SlackCodeConfig, scenario=None) -> tuple[str, str
 
 
 def _pr_label(pr_url: str) -> str:
-    """A context-bar PR chip label from a PR url, e.g. '.../pull/914' → 'PR #914
-    (draft)'. Falls back to a generic label when the url has no number."""
+    """A context-bar PR chip label from a PR url, e.g. '.../pull/914' → 'PR #914'.
+    Falls back to a generic label when the url has no number.
+
+    NOTE (Code Channels "pull request views" migration): this used to append
+    "(draft)" because the chip was the ONLY PR-state signal. Per the new
+    pull-request-lifecycle doc, a context-bar `key:"pr"` item is being
+    deprecated as a PR LINK — `pull_request` views (and the native
+    `code_channel.pr_status` property) become the only way a channel links a
+    PR. The chip now stays as plain orientation (still opens the PR url); the
+    rolled-up state lives in pr_status (see _pr_status_for_phase below), so
+    the label no longer hardcodes a draft/open state that pr_status may
+    disagree with."""
     import re as _re
     m = _re.search(r"/pull/(\d+)", pr_url or "")
-    return f"PR #{m.group(1)} (draft)" if m else "PR (draft)"
+    return f"PR #{m.group(1)}" if m else "PR"
+
+
+def _has_pr(scenario) -> bool:
+    """True if the ACTIVE SCENARIO itself declares a PR (checked on the
+    scenario attribute directly, not via _repo_facts — _repo_facts falls back
+    to cfg.fake_pr_url when a scenario's PR_URL is empty, which would
+    incorrectly re-introduce a PR for freeform). Used to gate all NEW
+    pr_status plumbing; the pre-existing context-bar `pr` chip's own gating
+    (phase != "open") is unchanged."""
+    return bool(getattr(scenario, "PR_URL", None))
+
+
+# Channel-level PR status, one value for the whole channel, mapped from the
+# SAME phase names _build_context_bar already uses — so the simulated PR
+# experience (zero GitHub, just the native pr_status property) moves in
+# lockstep with the existing check→patch→recap arc with no new triggers.
+# "open" (channel just spun up, no diff/PR to speak of yet) intentionally maps
+# to "" (no status) rather than "draft" — a PR phase only begins once there's
+# a diff to review, at "working".
+_PR_STATUS_BY_PHASE = {
+    "open": "",
+    "working": "draft",
+    "checking": "blocked",
+    "passed": "open",
+}
+
+
+def _pr_status_for_phase(phase: str) -> str:
+    """Map a context-bar phase to the channel's rolled-up pr_status. Unknown
+    phase falls back to "open" (matching _build_context_bar's own fallback to
+    "working"). The merge/close beat (archive) sets "merged" directly — it
+    isn't one of _build_context_bar's phases."""
+    return _PR_STATUS_BY_PHASE.get(phase, "open")
+
+
+async def _paint_bar_and_status(
+    client: AsyncWebClient, cfg: slackcode.SlackCodeConfig, channel_id: str,
+    items: list[dict], *, phase: str, scenario=None,
+) -> slackcode.SlackCodeResult:
+    """Publish the context bar AND the channel's pr_status in one setProperties
+    round-trip. This is the single call-site every _build_context_bar caller
+    should switch to: it keeps the native PR-state signal (pr_status) moving
+    in lockstep with the bar's own phase, with zero GitHub involved. Gated on
+    cfg.pr_status_enabled (a kill-switch if a live probe shows pr_status
+    itself is rejected) and _has_pr(scenario) (skips freeform and any future
+    scenario with no PR). Best-effort — a pr_status rejection never blocks the
+    bar from publishing; the caller only sees one SlackCodeResult, so treat a
+    failure here exactly like any other context-bar-publish failure (log it,
+    keep going)."""
+    pr_status = (
+        _pr_status_for_phase(phase)
+        if cfg.pr_status_enabled and _has_pr(scenario)
+        else None
+    )
+    return await slackcode.set_properties(client, channel_id, context_bar_items=items, pr_status=pr_status)
 
 
 # The token-usage chip's count per phase — fake-but-plausible session spend that
@@ -122,25 +187,41 @@ def _build_context_bar(
     phase — the only phase with room for it once the token chip is in (checking/
     passed are already at the 5-chip cap). The properties doc (beta) says an action chip's click delivers a
     code_channel_action to the app, and we have a handler wired for it
-    (listeners/events/code_channel_action.py, mapped: create-pr → the canned PR
-    post). BUT a live test (2026-09-17, Socket Mode) confirmed the click currently
+    (listeners/events/code_channel_action.py, mapped: create-pr → run_open_pr).
+    BUT a live test (2026-09-17, Socket Mode) confirmed the click currently
     fires NOTHING — no code_channel_action, no Bolt "unhandled request", just
     silence; link (url) chips DO open their url. So this chip is presently INERT —
-    kept DELIBERATELY as a forward bet: the handler + chip are staged so that if a
-    later beta build starts delivering code_channel_action, it lights up with no
-    code change. (Slack also has no deep link that runs a slash command or prefills
-    the composer — docs.slack.dev/interactivity/deep-linking — so a url chip can't
-    stand in for the action either.) The WORKING triggers today are the slash
-    commands (/check-<label>, /patch, /show-metrics, /make-recap) and @-mention
-    keywords. Do NOT delete this chip as "dead code" — its inertness is expected
-    and its presence is intentional pending the beta.
+    kept DELIBERATELY as a forward bet: the handler + chip are staged (and now
+    call the SAME run_open_pr the slash command and mention keyword use — see
+    "pull request views" below) so that if a later beta build starts delivering
+    code_channel_action, it lights up with no code change. (Slack also has no
+    deep link that runs a slash command or prefills the composer —
+    docs.slack.dev/interactivity/deep-linking — so a url chip can't stand in for
+    the action either.) The WORKING triggers today are the slash commands
+    (/check-<label>, /patch, /show-metrics, /make-recap, /create-pr) and
+    @-mention keywords. Do NOT delete this chip as "dead code" — its inertness
+    is expected and its presence is intentional pending the beta.
 
-    Phases (chip set grows/settles with the beat; ≤5 items, the doc's hard cap):
-      • "open"     — agent spinning up: repo · branch · tokens (orientation only)
-      • "working"  — a diff/preview is up: repo · branch · PR (draft) · tokens · [Create PR]
-      • "checking" — a check running/failed: repo · branch · PR · CI: failing · tokens
-      • "passed"   — patch applied, green:   repo · branch · PR · check: pass · tokens
-    Unknown phase falls back to "working"."""
+    Pull request views (Code Channels migration): this chip's "pr" item is no
+    longer the authoritative PR-state signal — see _pr_label, _has_pr,
+    _pr_status_for_phase, and _paint_bar_and_status above. The chip stays as
+    plain repo/PR orientation; the channel's `pr_status` property (and, when
+    SLACK_CODE_REAL_PR is on, a real pull_request view tab) carry the actual
+    state now.
+
+    Phases (chip set grows/settles with the beat; ≤5 items, the doc's hard
+    cap). pr_status (set alongside the bar by _paint_bar_and_status, not
+    shown as a chip) is noted per phase too:
+      • "open"     — agent spinning up: repo · branch · tokens
+                     (orientation only).                                    pr_status=""
+      • "working"  — a diff/preview is up: repo · branch · PR · tokens ·
+                     [Create PR].                                           pr_status="draft"
+      • "checking" — a check running/failed: repo · branch · PR · CI:
+                     failing · tokens.                                      pr_status="blocked"
+      • "passed"   — patch applied, green:   repo · branch · PR · check:
+                     pass · tokens.                                         pr_status="open"
+    Unknown phase falls back to "working". The merge/close beat (archive) sets
+    pr_status="merged" directly — it isn't one of these phases."""
     repo, repo_url, pr_url = _repo_facts(cfg, scenario)
     items = [
         {"key": "repo", "label": repo, "icon": "folder", "url": repo_url},
@@ -632,12 +713,14 @@ async def run_durability_check(
     # after patch) shows the green check gate. The bar reflects where the work stands.
     async def _update_bar_for_check() -> None:
         branch = _branch_for(cfg, await _channel_name(client, channel_id), scenario)
-        await slackcode.set_context_bar(
-            client, channel_id,
+        phase = "passed" if passed else "checking"
+        await _paint_bar_and_status(
+            client, cfg, channel_id,
             _build_context_bar(
-                cfg, branch=branch, phase=("passed" if passed else "checking"),
+                cfg, branch=branch, phase=phase,
                 check_label=scenario.CHECK_LABEL, scenario=scenario,
             ),
+            phase=phase, scenario=scenario,
         )
 
     # Thinking pulse → (update bar) → verdict, as one streamed message.
@@ -696,12 +779,13 @@ async def run_patch(
                         )
                 except Exception:  # noqa: BLE001 — store sync is best-effort
                     logger.warning("patch: artifact store sync failed", exc_info=True)
-            await slackcode.set_context_bar(
-                client, channel_id,
+            await _paint_bar_and_status(
+                client, cfg, channel_id,
                 _build_context_bar(
                     cfg, branch=branch, phase="passed",
                     check_label=scenario.CHECK_LABEL, scenario=scenario,
                 ),
+                phase="passed", scenario=scenario,
             )
 
         tabs = "*Code* and *Preview*" if "preview" in artifacts else "the *Code* diff"
@@ -1104,8 +1188,15 @@ def recognize_code_action(text: str) -> str | None:
     """Map an in-code-channel message to a scripted action, or None.
 
     Order matters: 'patch'/'fix' beats 'check' (a "patch and re-check" line should
-    patch, not just check)."""
+    patch, not just check); 'open_pr' is checked FIRST so "open a pr" can't be
+    shadowed by a future broad keyword (today it doesn't collide with any other
+    bucket, but order is cheap insurance)."""
     low = f" {text.lower()} "
+    if any(k in low for k in (
+        "open a pr", "open the pr", "open a pull request", "open the pull request",
+        "put up a pr", "create a pr", "create the pr", "create a pull request",
+    )):
+        return "open_pr"
     if any(k in low for k in (" patch", "generate a patched", " fix ", "apply the fix",
                               "fix it", "make it safe", "make it online-safe")):
         return "patch"
@@ -1225,11 +1316,92 @@ def recognize_asset_share(text: str, scenario) -> bool:
     return recognize_code_action(_re.sub(_LINK_RE, " ", text)) is None
 
 
+async def run_open_pr(
+    client: AsyncWebClient, logger: Logger, cfg: slackcode.SlackCodeConfig, channel_id: str,
+) -> None:
+    """Open (or re-point to) this channel's pull request — the "Create PR" beat.
+
+    Two paths, chosen by `cfg.real_pr` (most SEs forking this template will
+    never set it — see README "Connect your own GitHub"):
+
+      - **Real** (`cfg.real_pr=True` + a valid `cfg.real_pr_url`): attaches the
+        REAL `pull_request` view (`setView type="pull_request"`) so the tab
+        reads the PR live from github.com per-viewer. The bot never calls the
+        GitHub API itself — `real_pr_url` must already be a real, open PR
+        (opened by the SE ahead of the demo) under a GitHub org with Slack's
+        GitHub App installed. On ANY soft failure (the pilot not enabled for
+        this app yet, the App not installed on that repo, a bad URL) this
+        AUTO-FALLS-BACK to the simulated path below — same canned message, so
+        the demo never visibly breaks waiting on Slack's rollout.
+      - **Simulated** (default, `cfg.real_pr=False`, or the real path's
+        fallback): no GitHub involved — point at the active scenario's own
+        fake PR_URL and post the canned "opened a draft PR" line. `pr_status`
+        is driven to "open" either way (the PR is up for review now)."""
+    scenario = _scenario_for(channel_id, cfg)
+    fake_pr_url = getattr(scenario, "PR_URL", None) or cfg.fake_pr_url
+
+    async def _simulated(note: str = "") -> None:
+        if cfg.pr_status_enabled and _has_pr(scenario):
+            await slackcode.set_pr_status(client, channel_id, "open")
+        await client.chat_postMessage(
+            channel=channel_id,
+            markdown_text=(
+                f":github: Opened a draft pull request for this branch: {fake_pr_url}\n"
+                "I'll keep the context bar updated as CI runs. Ask me to revise anything before you merge."
+                + note
+            ),
+        )
+        await audit_log(
+            client,
+            f":hierarchy: Claude AI Slack Code opened PR (simulated) in <#{channel_id}>{note or '.'}",
+        )
+
+    if not (cfg.real_pr and slackcode.valid_pr_url(cfg.real_pr_url)):
+        await _simulated()
+        return
+
+    import re as _re
+    m = _re.search(r"github\.com/([^/]+/[^/]+)/pull/(\d+)", cfg.real_pr_url)
+    view_key = f"{m.group(1)}#{m.group(2)}" if m else cfg.real_pr_url
+    result = await slackcode.set_view(
+        client, channel_id, view_type=slackcode.PR_VIEW_TYPE,
+        pr_url=cfg.real_pr_url, view_key=view_key, name=_pr_label(cfg.real_pr_url),
+    )
+    if result.ok:
+        if cfg.pr_status_enabled and _has_pr(scenario):
+            await slackcode.set_pr_status(client, channel_id, "open")
+        await client.chat_postMessage(
+            channel=channel_id,
+            markdown_text=(
+                f":github: Opened the *Pull request* tab for {cfg.real_pr_url} — "
+                "Slack reads it live from GitHub with your own connected account."
+            ),
+        )
+        await audit_log(
+            client,
+            f":hierarchy: Claude AI Slack Code opened REAL pull_request view in <#{channel_id}> ({cfg.real_pr_url}).",
+        )
+        return
+    if result.error in slackcode.PR_SOFT_FAIL_ERRORS:
+        logger.info("run_open_pr: real path soft-failed (%s) — falling back to simulated", result.error)
+        await audit_log(
+            client,
+            f":warning: Claude AI Slack Code real PR view failed (`{result.error}`) in <#{channel_id}> — "
+            "falling back to the simulated PR.",
+        )
+        await _simulated()
+        return
+    logger.warning("run_open_pr: real path failed unexpectedly (%s)", result.error)
+    await _simulated(f"\n(real PR view error: `{result.error}`)")
+
+
 async def run_code_action(
     client: AsyncWebClient, logger: Logger, cfg: slackcode.SlackCodeConfig, channel_id: str, action: str,
 ) -> None:
     """Dispatch a recognized action name to its helper."""
-    if action == "patch":
+    if action == "open_pr":
+        await run_open_pr(client, logger, cfg, channel_id)
+    elif action == "patch":
         await run_patch(client, logger, cfg, channel_id)
     elif action == "check":
         await run_durability_check(client, logger, cfg, channel_id)
@@ -1438,8 +1610,10 @@ async def _run_session_body(
     # runtime commands are scenario-aware: the check command is /check-<label>.
     await asyncio.gather(
         slackcode.set_session_status(client, code_channel_id, "processing"),
-        slackcode.set_context_bar(
-            client, code_channel_id, _build_context_bar(cfg, branch=branch, phase="open", scenario=scenario),
+        _paint_bar_and_status(
+            client, cfg, code_channel_id,
+            _build_context_bar(cfg, branch=branch, phase="open", scenario=scenario),
+            phase="open", scenario=scenario,
         ),
         slackcode.set_commands(
             client, code_channel_id,
@@ -1488,8 +1662,10 @@ async def _run_session_body(
         # context bar and the diff head_branch agree.
         artifact_branch = branch if is_seeded(scenario) else "master"
         # Context bar with PR/CI (matches the scripted path's "work has begun" bar).
-        await slackcode.set_context_bar(
-            client, code_channel_id, _build_context_bar(cfg, branch=artifact_branch, phase="working", scenario=scenario),
+        await _paint_bar_and_status(
+            client, cfg, code_channel_id,
+            _build_context_bar(cfg, branch=artifact_branch, phase="working", scenario=scenario),
+            phase="working", scenario=scenario,
         )
         # ARRIVAL beat: human chimes in as the turn begins (stall over the agent
         # build). No-op for freeform (no PARTICIPANTS); fires for seeded live-
@@ -1553,8 +1729,10 @@ async def _run_session_body(
     # Set the context bar to "working" NOW (repo · branch · PR) so the chips
     # populate while Claude thinks.
     artifacts = getattr(scenario, "ARTIFACTS", {"diff", "preview", "dashboard"})
-    await slackcode.set_context_bar(
-        client, code_channel_id, _build_context_bar(cfg, branch=branch, phase="working", scenario=scenario),
+    await _paint_bar_and_status(
+        client, cfg, code_channel_id,
+        _build_context_bar(cfg, branch=branch, phase="working", scenario=scenario),
+        phase="working", scenario=scenario,
     )
 
     # FAST FIRST PAINT: publish the scripted diff/dashboard NOW — BEFORE the (slow)
