@@ -1324,15 +1324,19 @@ async def run_open_pr(
     Two paths, chosen by `cfg.real_pr` (most SEs forking this template will
     never set it — see README "Connect your own GitHub"):
 
-      - **Real** (`cfg.real_pr=True` + a valid `cfg.real_pr_url`): attaches the
+      - **Real** (`cfg.real_pr=True` + a resolvable real PR url): attaches the
         REAL `pull_request` view (`setView type="pull_request"`) so the tab
         reads the PR live from github.com per-viewer. The bot never calls the
-        GitHub API itself — `real_pr_url` must already be a real, open PR
-        (opened by the SE ahead of the demo) under a GitHub org with Slack's
-        GitHub App installed. On ANY soft failure (the pilot not enabled for
-        this app yet, the App not installed on that repo, a bad URL) this
-        AUTO-FALLS-BACK to the simulated path below — same canned message, so
-        the demo never visibly breaks waiting on Slack's rollout.
+        GitHub API itself — the url must already be a real, open PR under a
+        GitHub org with Slack's GitHub App installed. The url is resolved as
+        `cfg.real_pr_url` (an explicit env override, e.g. for a freeform/
+        custom story) if set and valid, else the ACTIVE SCENARIO's own
+        `REAL_PR_URL` (the two built-in backing repos — see README "Connect
+        your own GitHub" for the full list and how to add your own). On ANY
+        soft failure (the pilot not enabled for this app yet, the App not
+        installed on that repo, a bad URL, or no real url resolved at all)
+        this AUTO-FALLS-BACK to the simulated path below — same canned
+        message, so the demo never visibly breaks waiting on Slack's rollout.
       - **Simulated** (default, `cfg.real_pr=False`, or the real path's
         fallback): no GitHub involved — point at the active scenario's own
         fake PR_URL and post the canned "opened a draft PR" line. `pr_status`
@@ -1356,16 +1360,22 @@ async def run_open_pr(
             f":hierarchy: Claude AI Slack Code opened PR (simulated) in <#{channel_id}>{note or '.'}",
         )
 
-    if not (cfg.real_pr and slackcode.valid_pr_url(cfg.real_pr_url)):
+    real_url = cfg.real_pr_url if slackcode.valid_pr_url(cfg.real_pr_url) else ""
+    if not real_url:
+        scenario_real_url = getattr(scenario, "REAL_PR_URL", None) or ""
+        if slackcode.valid_pr_url(scenario_real_url):
+            real_url = scenario_real_url
+
+    if not (cfg.real_pr and real_url):
         await _simulated()
         return
 
     import re as _re
-    m = _re.search(r"github\.com/([^/]+/[^/]+)/pull/(\d+)", cfg.real_pr_url)
-    view_key = f"{m.group(1)}#{m.group(2)}" if m else cfg.real_pr_url
+    m = _re.search(r"github\.com/([^/]+/[^/]+)/pull/(\d+)", real_url)
+    view_key = f"{m.group(1)}#{m.group(2)}" if m else real_url
     result = await slackcode.set_view(
         client, channel_id, view_type=slackcode.PR_VIEW_TYPE,
-        pr_url=cfg.real_pr_url, view_key=view_key, name=_pr_label(cfg.real_pr_url),
+        pr_url=real_url, view_key=view_key, name=_pr_label(real_url),
     )
     if result.ok:
         if cfg.pr_status_enabled and _has_pr(scenario):
@@ -1373,13 +1383,13 @@ async def run_open_pr(
         await client.chat_postMessage(
             channel=channel_id,
             markdown_text=(
-                f":github: Opened the *Pull request* tab for {cfg.real_pr_url} — "
+                f":github: Opened the *Pull request* tab for {real_url} — "
                 "Slack reads it live from GitHub with your own connected account."
             ),
         )
         await audit_log(
             client,
-            f":hierarchy: Claude AI Slack Code opened REAL pull_request view in <#{channel_id}> ({cfg.real_pr_url}).",
+            f":hierarchy: Claude AI Slack Code opened REAL pull_request view in <#{channel_id}> ({real_url}).",
         )
         return
     if result.error in slackcode.PR_SOFT_FAIL_ERRORS:

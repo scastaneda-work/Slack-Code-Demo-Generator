@@ -29,6 +29,14 @@ REPO_URL = "https://github.com/welo-guard/marketing-site"
 BRANCH_PREFIX = "feat/"
 PR_URL = "https://github.com/welo-guard/marketing-site/pull/128"
 
+# A REAL, already-open draft PR this scenario's story matches almost exactly
+# (same hero copy + CTA change) — used by run_open_pr's real pull_request-view
+# path when SLACK_CODE_REAL_PR=1 and no SLACK_CODE_REAL_PR_URL override is set.
+# Public repo; viewable by anyone once Slack's GitHub App is installed on its
+# org and the pull_request pilot is enabled for your app. See README "Connect
+# your own GitHub". Optional — leave "" to opt this scenario out.
+REAL_PR_URL = "https://github.com/scastaneda-work/welo-guard-marketing-site/pull/1"
+
 # The check this scenario runs → /check-contrast + the context-bar pass item.
 CHECK_LABEL = "contrast"
 

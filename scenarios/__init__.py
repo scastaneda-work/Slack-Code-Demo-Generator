@@ -22,6 +22,10 @@ Seed a matching origin thread and relaunch. No logic changes — only data.
 Contract every scenario module must satisfy (duck-typed; see ``_template.py``):
   SLUG: str
   REPO / REPO_URL / BRANCH_PREFIX / PR_URL: str      # context-bar + branch facts
+  REAL_PR_URL: str                                    # OPTIONAL — a real, already-open GitHub
+                                                      #   PR this story backs, for run_open_pr's
+                                                      #   real pull_request-view path (see
+                                                      #   README "Connect your own GitHub")
   ARTIFACTS: set[str]                                 # which tabs this scenario publishes,
                                                       #   subset of {"diff","preview","dashboard"}
                                                       #   ("diff" is always published regardless)
